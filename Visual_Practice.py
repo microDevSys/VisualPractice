@@ -1,19 +1,23 @@
 import sys
 import os
+from itertools import accumulate
 from PySide6.QtWidgets import *
 from PySide6.QtGui import *
 from PySide6.QtCore import *
 
-#Visual Practice rev0.8 © Guillaume Sahuc 2026/01
+#Visual Practice rev1 © Guillaume Sahuc 2026/12
 #https://github.com/microDevSys/VisualPractice
 #https://creativecommons.org/licenses/by-nc-nd/4.0/deed.en
 
 #just a tools to practice, if you want to support my work : paypal.me/VisualPractice
 
+VERSION = "1"
+
 # Constants
 NOTE_FONT_SIZE = 10
 FRET_FONT_SIZE = 10
 CHORD_LABEL_FONT_SIZE = 18
+MENU_FONT_SIZE = 12
 #YOU CAN CHOOSE COLOR HERE = http://guillaume.sahuc.free.fr/couleur.html
 NECK_COLOR = "#EEDFCC"
 NOTE_COLOR = "#FAEBD7"
@@ -30,32 +34,24 @@ DEGREE_COLORS = [
 FIRST_NOTE= DEGREE_COLORS[0]  # Couleur du 1er degré (tonique)
 FRET_LABELS = [0, 3, 5, 7, 9, 12, 15, 17, 19, 21, 24]
 STRING_TUNINGS = ['E', 'B', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'G#']
+# Zoom de la vue : valeur par défaut et limites
+DEFAULT_ZOOM = 1 / 1.4
+MIN_ZOOM = 0.2
+MAX_ZOOM = 4.0
+# Coin supérieur gauche de la scène, avec une marge autour du premier manche
+SCENE_ORIGIN = -40
+# Couleur des titres des barres d'outils
+TITLE_COLOR = "#FFA500"
+DEGREE_NAMES = ["I", "II", "III", "IV", "V", "VI", "VII"]
 
-# Liste des notes avec dièses et bémols
-notes_sharp = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-notes_flat = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+# Les 7 lettres des notes et leur hauteur (en demi-tons depuis Do)
+NOTE_LETTERS = "CDEFGAB"
+NATURAL_PITCHES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
-# Dictionnaire des notes enharmoniques
-enharmonic_notes = {
-    "Cb": "B",  # Do bémol est équivalent à Si
-    "Fb": "E",  # Fa bémol est équivalent à Mi
-    "B#": "C",  # Si dièse est équivalent à Do
-    "E#": "F"  # Mi dièse est équivalent à Fa
-}
-
-enharmonic_tunings_notes = {
-    "F#": "Gb",  # Fa dièse est équivalent à Sol bémol
-    "C#": "Db",  # Do dièse est équivalent à Ré bémol
-    "G#": "Ab" # Sol dièse est équivalent à La bémol
-}
-
-enharmonic_accidentals_notes = {
-    "Eb" : "D#",
-    "Ab" : "G#", 
-    "Db" : "C#",
-    "Gb" : "F#",
-    "Cb" : "B",
-    "Fb" : "E"
+# Fondamentales qui peuvent s'écrire avec un dièse ou un bémol
+ENHARMONIC_ROOTS = {
+    "C#": "Db", "D#": "Eb", "F#": "Gb", "G#": "Ab", "A#": "Bb",
+    "Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"
 }
 
 # Schéma des intervalles pour différents types de gammes
@@ -80,6 +76,25 @@ SCALE_TYPES = {
     "locrian": [1, 2, 2, 1, 2, 2, 2]  # Mode Locrien
 }
 
+# Famille des modes diatoniques, selon la tierce (et la quinte pour le locrien)
+MODE_FAMILIES = {
+    "ionian": "major",
+    "dorian": "minor",
+    "phrygian": "minor",
+    "lydian": "major",
+    "mixolydian": "major",
+    "aeolian": "minor",
+    "locrian": "diminished"
+}
+
+# Degrés (0 = I ... 6 = VII) des gammes qui n'ont pas exactement une note par degré
+SCALE_DEGREES = {
+    "pentatonic_major": [0, 1, 2, 4, 5],
+    "pentatonic_minor": [0, 2, 3, 4, 6],
+    "blues_major": [0, 1, 2, 2, 4, 5],
+    "blues_minor": [0, 2, 3, 4, 4, 6]
+}
+
 CHORDS_INTERVALS = {
     "major": [0, 4, 7],          # Fondamentale (I), Tierce Majeure (III), Quinte Juste (V)
     "minor": [0, 3, 7],          # Fondamentale (I), Tierce Mineure (bIII), Quinte Juste (V)
@@ -96,55 +111,21 @@ CHORDS_INTERVALS = {
     "7sus4": [0, 5, 7, 10]       # Fondamentale (I), Quarte Juste (IV), Quinte Juste (V), Septième Mineure (bVII)
 }
 
-# Mapping intervalle chromatique -> index de degré pour la couleur
-INTERVAL_TO_DEGREE = {
-    0: 0,   # Fondamentale -> I 
-    2: 1,   # Seconde Majeure -> II 
-    3: 2,   # Tierce Mineure -> bIII 
-    4: 2,   # Tierce Majeure -> III 
-    5: 3,   # Quarte Juste -> IV 
-    6: 4,   # Quinte Diminuée -> b5 
-    7: 4,   # Quinte Juste -> V 
-    8: 4,   # Quinte Augmentée -> #5 
-    9: 6,   # Septième Diminuée -> bb7 
-    10: 6,  # Septième Mineure -> bVII 
-    11: 6   # Septième Majeure -> VII 
-}
-
-
-# Dictionnaire des armures pour les gammes majeures et mineures
-key_signatures = {
-    "C": {"use_sharps": True, "accidentals": []},
-    "G": {"use_sharps": True, "accidentals": ["F#"]},
-    "D": {"use_sharps": True, "accidentals": ["F#", "C#"]},
-    "A": {"use_sharps": True, "accidentals": ["F#", "C#", "G#"]},
-    "E": {"use_sharps": True, "accidentals": ["F#", "C#", "G#", "D#"]},
-    "B": {"use_sharps": True, "accidentals": ["F#", "C#", "G#", "D#", "A#"]},
-    "F#": {"use_sharps": True, "accidentals": ["F#", "C#", "G#", "D#", "A#", "E#"]},
-    "Cb": {"use_sharps": False, "accidentals": ["Bb", "Eb", "Ab", "Db", "Gb", "Cb", "Fb"]},
-    "Gb": {"use_sharps": False, "accidentals": ["Bb", "Eb", "Ab", "Db", "Gb", "Cb"]},
-    "Db": {"use_sharps": False, "accidentals": ["Bb", "Eb", "Ab", "Db", "Gb"]},
-    "Ab": {"use_sharps": False, "accidentals": ["Bb", "Eb", "Ab", "Db"]},
-    "Eb": {"use_sharps": False, "accidentals": ["Bb", "Eb", "Ab"]},
-    "Bb": {"use_sharps": False, "accidentals": ["Bb", "Eb"]},
-    "F": {"use_sharps": False, "accidentals": ["Bb"]}
-}
-
-key_signatures_minor = {
-    "A minor": {"use_sharps": True, "accidentals": []},
-    "E minor": {"use_sharps": True, "accidentals": ["F#"]},
-    "B minor": {"use_sharps": True, "accidentals": ["F#", "C#"]},
-    "F# minor": {"use_sharps": True, "accidentals": ["F#", "C#", "G#"]},
-    "C# minor": {"use_sharps": True, "accidentals": ["F#", "C#", "G#", "D#"]},
-    "G# minor": {"use_sharps": True, "accidentals": ["F#", "C#", "G#", "D#", "A#"]},
-    "D# minor": {"use_sharps": True, "accidentals": ["F#", "C#", "G#", "D#", "A#", "E#"]},
-    "Ab minor": {"use_sharps": False, "accidentals": ["Bb", "Eb", "Ab", "Db", "Gb", "Cb", "Fb"]},
-    "Eb minor": {"use_sharps": False, "accidentals": ["Bb", "Eb", "Ab", "Db", "Gb", "Cb"]},
-    "Bb minor": {"use_sharps": False, "accidentals": ["Bb", "Eb", "Ab", "Db", "Gb"]},
-    "F minor": {"use_sharps": False, "accidentals": ["Bb", "Eb", "Ab", "Db"]},
-    "C minor": {"use_sharps": False, "accidentals": ["Bb", "Eb", "Ab"]},
-    "G minor": {"use_sharps": False, "accidentals": ["Bb", "Eb"]},
-    "D minor": {"use_sharps": False, "accidentals": ["Bb"]}
+# Degrés (0 = I ... 6 = VII) des notes de chaque accord, dans l'ordre de CHORDS_INTERVALS
+CHORD_DEGREES = {
+    "major": [0, 2, 4],
+    "minor": [0, 2, 4],
+    "diminished": [0, 2, 4],
+    "augmented": [0, 2, 4],
+    "sus2": [0, 1, 4],
+    "sus4": [0, 3, 4],
+    "dominant7": [0, 2, 4, 6],
+    "maj7": [0, 2, 4, 6],
+    "m7": [0, 2, 4, 6],
+    "mMaj7": [0, 2, 4, 6],
+    "half_dim7": [0, 2, 4, 6],
+    "dim7": [0, 2, 4, 6],
+    "7sus4": [0, 3, 4, 6]
 }
 
 # Ordre des tonalités dans le cycle des quintes
@@ -158,89 +139,65 @@ cycle_of_fifths_minor = [
     "Eb minor", "Bb minor", "F minor",  "C minor",  "G minor", "D minor",     # Bémols
 ]
 
-def get_note_by_interval(root_note, interval, use_sharps=True):
-    # Vérifie si la note de départ est enharmonique
-    if root_note in enharmonic_notes:
-        root_note = enharmonic_notes[root_note]
-    
-    notes = notes_sharp if use_sharps else notes_flat
-    if notes == notes_flat and  "#" in root_note:
-        root_note = enharmonic_tunings_notes[root_note]
-    if notes == notes_sharp and  "b" in root_note:
-        root_note = enharmonic_accidentals_notes[root_note]
+def pitch_class(note):
+    """Hauteur d'une note (0-11, depuis Do), dièses et bémols compris."""
+    return (NATURAL_PITCHES[note[0]] + note.count("#") - note.count("b")) % 12
 
-    # Trouve l'index de la note de départ
-    start_index = notes.index(root_note)
-    
-    # Calcule l'index de la note résultante
-    result_index = (start_index + interval) % len(notes)
-    # Retourne la note correspondante
-    return notes[result_index]
-
-def get_notes_by_mode(root, mode):
+def spell_note(root, semitones, degree):
     """
-    Génère une liste de notes à partir d'une note de départ et d'un mode musical.
-    
-    :param root: La note de départ (ex: "C", "D#", "Gb").
-    :param mode: Le mode musical (ex: "major", "minor", "dorian", etc.).
-    :return: Une liste de notes correspondant au mode.
+    Nomme la note située `semitones` demi-tons au-dessus de `root`.
+    Le degré (0 à 6) impose la lettre, l'altération complète la hauteur.
     """
-    if mode not in SCALE_TYPES:
-        raise ValueError(f"Mode inconnu : {mode}")
-    
-    # Vérifie si la note de départ est enharmonique
-    if root in enharmonic_notes:
-        root = enharmonic_notes[root]
-    
-    # Détermine si on utilise les dièses ou les bémols
-    key_info = get_key_signature(root)
-    use_sharps = key_info["use_sharps"]
-    
-    # Récupère les intervalles du mode
-    intervals = SCALE_TYPES[mode]
-    
-    # Génère la gamme
-    notes = generate_scale(root, intervals, use_sharps)
-    
-    return notes
+    letter = NOTE_LETTERS[(NOTE_LETTERS.index(root[0]) + degree) % 7]
+    offset = (pitch_class(root) + semitones - NATURAL_PITCHES[letter] + 6) % 12 - 6
+    return letter + ("#" * offset if offset > 0 else "b" * -offset)
 
-def generate_scale(start_note, intervals, use_sharps=True):
-    """Génère une gamme à partir d'une note de départ et d'un schéma d'intervalles."""
-    if start_note in enharmonic_notes:
-        start_note = enharmonic_notes[start_note]
-    
-    notes = notes_sharp if use_sharps else notes_flat
-    scale = []
+def spell_notes(root, semitones, degrees):
+    return [spell_note(root, s, d) for s, d in zip(semitones, degrees)]
 
-    start_index = notes.index(start_note)
-    
-    for step in intervals:
-        scale.append(notes[start_index % len(notes)])
-        start_index += step
-    
-    return scale
+def simplest_root(root, semitones, degrees):
+    """Choisit, entre `root` et son enharmonique, l'écriture avec le moins d'altérations."""
+    candidates = [root]
+    if root in ENHARMONIC_ROOTS:
+        candidates.append(ENHARMONIC_ROOTS[root])
+    # min() garde la fondamentale d'origine en cas d'égalité
+    return min(candidates, key=lambda r: sum(len(n) - 1 for n in spell_notes(r, semitones, degrees)))
 
-def get_key_signature(tonality):
-    """Récupère les informations sur l'armure d'une tonalité."""
-    return key_signatures.get(tonality, key_signatures_minor.get(tonality, {"use_sharps": True, "accidentals": []}))
+def get_scale_degrees(scale_type):
+    return SCALE_DEGREES.get(scale_type, range(7))
 
-def generate_scales_in_cycle(scale_type, is_minor=False):
+def generate_scale(root, scale_type):
+    """Génère les notes d'une gamme à partir de sa fondamentale."""
+    if scale_type not in SCALE_TYPES:
+        raise ValueError(f"Type de gamme inconnu : {scale_type}")
+    semitones = list(accumulate(SCALE_TYPES[scale_type][:-1], initial=0))
+    return spell_notes(root, semitones, get_scale_degrees(scale_type))
+
+def is_minor_scale(scale_type):
+    """Vrai si la tierce de la gamme est mineure (le locrien, diminué, en fait partie)."""
+    return "minor" in scale_type or MODE_FAMILIES.get(scale_type) in ("minor", "diminished")
+
+def generate_scales_in_cycle(scale_type):
     """
-    Génère toutes les gammes dans l'ordre du cycle des quintes.
+    Génère toutes les gammes dans l'ordre du cycle des quintes,
+    majeur ou mineur selon la famille de la gamme.
     """
     if scale_type not in SCALE_TYPES:
         raise ValueError(f"Type de gamme inconnu : {scale_type}")
-    
-    cycle = cycle_of_fifths_minor if is_minor else cycle_of_fifths_major
-    all_scales = {}
-    
-    for tonality in cycle:
-        key_info = get_key_signature(tonality)
-        use_sharps = key_info["use_sharps"]
-        scale = generate_scale(tonality.split()[0], SCALE_TYPES[scale_type], use_sharps)
-        all_scales[tonality] = scale
-    
-    return all_scales
+
+    cycle = cycle_of_fifths_minor if is_minor_scale(scale_type) else cycle_of_fifths_major
+    semitones = list(accumulate(SCALE_TYPES[scale_type][:-1], initial=0))
+    degrees = get_scale_degrees(scale_type)
+
+    return [generate_scale(simplest_root(tonality.split()[0], semitones, degrees), scale_type)
+            for tonality in cycle]
+
+def get_string_tunings(num_strings):
+    """Accordage à vide, de la corde la plus aiguë à la plus grave."""
+    # 4 et 5 cordes sont des basses : G D A E, plus le B grave à 5 cordes
+    if num_strings in (4, 5):
+        return STRING_TUNINGS[2:2 + num_strings]
+    return STRING_TUNINGS[:num_strings]
 
 def create_styled_combo_box(font, palette, items=None, current_text=None):
     """Helper function to create a styled combo box with common settings."""
@@ -288,24 +245,115 @@ class ZoomableGraphicsView(QGraphicsView):
         self.setDragMode(QGraphicsView.ScrollHandDrag)  
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
+        self.viewport().grabGesture(Qt.PinchGesture)
+
+    def zoom(self):
+        return self.transform().m11()
+
+    def zoom_by(self, factor, anchor=None):
+        """
+        Multiplie le zoom par `factor`, dans les limites prévues.
+        `anchor` (position dans la vue) reste fixe ; par défaut, c'est le pointeur de la souris.
+        """
+        factor = min(max(self.zoom() * factor, MIN_ZOOM), MAX_ZOOM) / self.zoom()
+        scene_anchor = None if anchor is None else self.mapToScene(anchor)
+        self.scale(factor, factor)
+        if anchor is not None:
+            shift = self.mapFromScene(scene_anchor) - anchor
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + shift.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() + shift.y())
+
+    def set_zoom(self, zoom):
+        """Applique un zoom absolu et revient en haut à gauche, sur les réglages."""
+        self.resetTransform()
+        zoom = min(max(zoom, MIN_ZOOM), MAX_ZOOM)
+        self.scale(zoom, zoom)
+        self.centerOn(0, 0)
 
     def wheelEvent(self, event):
         zoom_factor = 1.05
-        if event.angleDelta().y() > 0:
-            self.scale(zoom_factor, zoom_factor)
-        else:
-            self.scale(1 / zoom_factor, 1 / zoom_factor)
+        delta = event.angleDelta().y()
+        if delta > 0:
+            self.zoom_by(zoom_factor)
+        elif delta < 0:
+            self.zoom_by(1 / zoom_factor)
+
+    def viewportEvent(self, event):
+        # Zoom par pincement sur écran tactile
+        if event.type() == QEvent.Gesture:
+            pinch = event.gesture(Qt.PinchGesture)
+            if pinch:
+                center = self.viewport().mapFromGlobal(pinch.centerPoint().toPoint())
+                self.zoom_by(pinch.scaleFactor(), center)
+                return True
+        return super().viewportEvent(event)
+
+def create_toolbar_label(text, font):
+    label = QLabel(text)
+    label.setFont(font)
+    # Le style Windows 11 ignore la palette ici, d'où la feuille de style
+    label.setStyleSheet(f"color: {TITLE_COLOR};")
+    return label
+
+def create_degree_legend(pixel_ratio=1.0):
+    """Une pastille colorée et un chiffre romain par degré, comme les notes du manche."""
+    font = QFont("Courier New")
+    font.setPointSize(NOTE_FONT_SIZE)
+    font.setBold(True)
+    widgets = []
+    for color, name in zip(DEGREE_COLORS, DEGREE_NAMES):
+        pixmap = QPixmap(round(20 * pixel_ratio), round(20 * pixel_ratio))
+        pixmap.setDevicePixelRatio(pixel_ratio)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setBrush(QColor(NOTE_COLOR))
+        painter.setPen(QPen(QColor(color), 3))
+        painter.drawEllipse(2, 2, 16, 16)
+        painter.end()
+        circle = QLabel()
+        circle.setPixmap(pixmap)
+        widgets += [circle, create_toolbar_label(name, font)]
+    return widgets
+
+def add_toolbar(window, title, widgets):
+    toolbar = window.addToolBar(title)
+    toolbar.setMovable(False)
+    toolbar.layout().setSpacing(8)
+    for widget in widgets:
+        toolbar.addWidget(widget)
+    return toolbar
+
+def restore_settings(settings, combo_boxes, checkbox):
+    """Reprend les derniers choix ; une valeur absente ou inconnue garde celle par défaut."""
+    for key, combo in combo_boxes.items():
+        combo.setCurrentText(settings.value(key, combo.currentText()))
+    checkbox.setChecked(settings.value("all_colors", checkbox.isChecked(), type=bool))
+
+def save_settings(settings, combo_boxes, checkbox):
+    for key, combo in combo_boxes.items():
+        settings.setValue(key, combo.currentText())
+    settings.setValue("all_colors", checkbox.isChecked())
 
 class NoteTextItem(QGraphicsTextItem):
+    _shared_font: QFont | None = None
+
+    @classmethod
+    def _get_font(cls) -> QFont:
+        if cls._shared_font is None:
+            f = QFont("Courier New")
+            f.setPointSize(NOTE_FONT_SIZE)
+            f.setBold(True)
+            cls._shared_font = f
+        return cls._shared_font
+
     def __init__(self, x, y, note, *args, **kwargs):
         super().__init__(note, *args, **kwargs)
         self.setDefaultTextColor(QColor("black"))
-        font = QFont("Courier New")
-        font.setPointSize(NOTE_FONT_SIZE)
-        font.setBold(True)
-        self.setFont(font)
+        self.setFont(self._get_font())
         self.setZValue(50)
-        self.setPos(x - 11, y + 30)
+        # Les doubles altérations (F##, Bbb) sont plus larges : on les recentre
+        self.setPos(x - 11 if len(note) < 3 else x - 15, y + 30)
 
 class NoteItem(QGraphicsEllipseItem):
     def __init__(self, x, y, note, is_first_note=False, degree_index=None, show_all_colors=True, *args, **kwargs):
@@ -358,7 +406,8 @@ class NeckItem(QGraphicsItem):
         self.strings = strings
 
     def boundingRect(self) -> QRectF:
-        return QRectF(0, 0, (self.frets + 1) * 50, self.strings * 30)
+        # Même zone que celle dessinée par paint(), avec une marge pour l'épaisseur du trait
+        return QRectF(25, 40, (self.frets + 1) * 50, self.strings * 30).adjusted(-2, -2, 2, 2)
 
     def paint(self, painter: QPainter, option, widget=None):
         painter.setRenderHint(QPainter.Antialiasing, True)
@@ -374,26 +423,16 @@ class NeckItem(QGraphicsItem):
                 painter.drawRect(x + 25, y + 40, 50, 30)
 
 class GuitarNeck:
-    def __init__(self, scene, x_offset, y_offset, num_strings, num_frets, note_pattern=None, show_all_colors=True):
+    def __init__(self, scene, x_offset, y_offset, num_strings, num_frets, show_all_colors=True):
         self.frets = num_frets
         self.strings = num_strings
-        # Accordage spécial pour 4 ou 5 cordes
-        if num_strings == 5:
-            self.string_tunings = STRING_TUNINGS[1:-4] #['B', 'G', 'D', 'A', 'E']
-        elif num_strings == 4:
-            self.string_tunings = STRING_TUNINGS[2:-4] #['G', 'D', 'A', 'E']
-        else:
-            self.string_tunings = STRING_TUNINGS[:num_strings]
-        self.note_pattern = note_pattern if note_pattern is not None else notes_sharp 
+        self.string_tunings = get_string_tunings(num_strings)
         self.scene = scene
         self.x_offset = x_offset
         self.y_offset = y_offset
-        self.chord_type = ""
         self.show_all_colors = show_all_colors
-        self.note_degrees = {}  # Dictionnaire pour stocker les degrés des notes dans les accords
         self.create_neck()
         self.create_fret_labels()
-        #self.create_notes()
 
     def create_neck(self):
         self.neck_item = NeckItem(self.frets - 1, self.strings - 1)
@@ -414,51 +453,28 @@ class GuitarNeck:
         root_label_item = ChordLabelItem(label_x, label_y, label_text)
         self.scene.addItem(root_label_item)
 
-    def get_note_for_position(self, string, fret, use_sharps):
-        root_note = self.string_tunings[string]
-        interval = fret
-        return get_note_by_interval(root_note, interval, use_sharps)
+    def create_notes(self, notes, degrees):
+        """Place sur le manche les notes données, `notes[0]` étant la fondamentale."""
+        # Les positions sont comparées par hauteur, puis affichées avec le nom de la gamme
+        lookup = {pitch_class(note): (note, degree) for note, degree in zip(notes, degrees)}
 
-    def create_notes(self,use_sharps):
         for string in range(self.strings):
+            open_pitch = pitch_class(self.string_tunings[string])
             for fret in range(self.frets + 1):
-                note = self.get_note_for_position(string, fret,use_sharps)
-                is_first_note = (note == self.note_pattern[0])
-                # Trouver l'index du degré dans le pattern
-                degree_index = None
-                if note in self.note_pattern:
-                    # Si c'est un accord (on a des degrés spécifiques), utiliser le mapping
-                    if self.note_degrees:
-                        degree_index = self.note_degrees.get(note, None)
-                    else:
-                        # Sinon, utiliser l'index dans le pattern (gammes)
-                        degree_index = self.note_pattern.index(note)
-                if note in self.note_pattern:
+                match = lookup.get((open_pitch + fret) % 12)
+                if match:
+                    note, degree = match
                     x = fret * 50 + self.x_offset
                     y = string * 30 + self.y_offset
-                    self.add_note_item(x, y, note, is_first_note, degree_index)
+                    self.add_note_item(x, y, note, note == notes[0], degree)
 
     def add_note_item(self, x, y, note, is_first_note=False, degree_index=None):
         note_item = NoteItem(x, y, note, is_first_note, degree_index, self.show_all_colors)
         self.scene.addItem(note_item)
 
     def generate_chord_notes(self, root, chord_type):
-        chord_notes = []
-        self.note_degrees = {}  # Réinitialiser le dictionnaire des degrés
-        # Vérifier si l'accord est mineur et ajuster la tonalité
-        if chord_type == "minor":
-            key_info = get_key_signature(f"{root} {chord_type}")
-        else:
-            key_info = get_key_signature(root)
-        use_sharps = key_info["use_sharps"]
-        for interval in CHORDS_INTERVALS[chord_type]:
-            chord_note = get_note_by_interval(root, interval,use_sharps)
-            chord_notes.append(chord_note)
-            # Mapper la note à son degré pour la couleur
-            degree_index = INTERVAL_TO_DEGREE.get(interval, 0)
-            self.note_degrees[chord_note] = degree_index
-        self.note_pattern = chord_notes
-        self.create_notes(use_sharps)
+        degrees = CHORD_DEGREES[chord_type]
+        self.create_notes(spell_notes(root, CHORDS_INTERVALS[chord_type], degrees), degrees)
         # Create and add the chord label
         label_text = f"{root} {chord_type}"
         self.create_root_label(label_text)
@@ -538,10 +554,10 @@ def main():
 
 }
     scene = QGraphicsScene()
-    scene.setSceneRect(-100, -100, 6000, 3000)  # Définir la taille de la scène
+    scene.setSceneRect(SCENE_ORIGIN, SCENE_ORIGIN, 6000, 3000)  # Définir la taille de la scène
 
     # Ajoute l'image en arrière-plan (avec vérification d'existence)
-    image_path = "guitar.png"
+    image_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guitar.png")
     if os.path.exists(image_path):
         pixmap = QPixmap(image_path)
         if not pixmap.isNull():
@@ -556,12 +572,8 @@ def main():
     else:
         scene.image_item = None  # Pas d'image de fond
     
-    # Ajoute le texte
-    scene.text_item = QGraphicsTextItem("Visual Practice : ")
-    font = QFont("Engraved MT", 18)
+    font = QFont("Engraved MT", MENU_FONT_SIZE)
     font.setBold(True)
-    scene.text_item.setFont(font)
-    scene.text_item.setDefaultTextColor(QColor(255, 165, 0))
 
     # Créer un QComboBox et ajouter les noms des patterns
     combo_box = SpaceComboBox()
@@ -572,19 +584,21 @@ def main():
 
 
     # Remplacer la vue interne par un QListView pour accéder aux barres de défilement
-    view = QListView()
-    combo_box.setView(view)
+    list_view = QListView()
+    combo_box.setView(list_view)
 
     # Élargir la scrollbar verticale
-    scrollbar = view.verticalScrollBar()
+    scrollbar = list_view.verticalScrollBar()
     scrollbar.setFixedWidth(35)  # largeur en px
     
     # Élargir la liste déroulante
-    view.setMinimumWidth(450)  # largeur de la fenêtre déroulante en px
+    list_view.setMinimumWidth(450)  # largeur de la fenêtre déroulante en px
     
     #ajout des éléments
     for mode_name in SCALE_TYPES.keys():
-        combo_box.addItem(mode_name)
+        family = MODE_FAMILIES.get(mode_name)
+        # La donnée associée garde le nom de la gamme, sans la famille affichée
+        combo_box.addItem(f"{mode_name} ({family})" if family else mode_name, mode_name)
         
     for chords_name in CHORDS_INTERVALS.keys():
         combo_box.addItem(f"All Chords -{chords_name}")
@@ -593,134 +607,43 @@ def main():
     for scale in scale_names:
         combo_box.addItem(f"Chords in Scale ({scale})")
 
-    # =============================================================================
-    # POSITIONS DES ÉLÉMENTS DE L'INTERFACE - Modifier ici pour ajuster la disposition
-    # =============================================================================
-    pos_visual_practice_x = 300
-    pos_visual_practice_y = -50
-    
-    pos_combo_box_x = 500
-    pos_combo_box_y = -50
-    
-    pos_strings_label_x = 1080
-    pos_strings_label_y = -50
-    pos_strings_combo_x = 1200
-    pos_strings_combo_y = -50
-    
-    pos_columns_label_x = 1320
-    pos_columns_label_y = -50
-    pos_columns_combo_x = 1450
-    pos_columns_combo_y = -50
-    
-    pos_frets_label_x = 1520
-    pos_frets_label_y = -50
-    pos_frets_combo_x = 1620
-    pos_frets_combo_y = -50
-    
-    pos_legend_title_x = 0
-    pos_legend_title_y = -100
-    pos_legend_start_x = 300
-    pos_legend_start_y = -90
-    pos_legend_spacing = 70
-    
-    pos_checkbox_x = 0
-    pos_checkbox_y = -50
-    # =============================================================================
-
-    # Positionne le texte centré en haut
-    scene.text_item.setPos(pos_visual_practice_x, pos_visual_practice_y)
-    scene.addItem(scene.text_item)
-    
-    # Intégrer le QComboBox dans la scène en utilisant un QGraphicsProxyWidget
-    proxy = QGraphicsProxyWidget()
-    proxy.setWidget(combo_box)
-    proxy.setPos(pos_combo_box_x, pos_combo_box_y)
-    proxy.setZValue(100)
-    scene.addItem(proxy)
-    
-    text_strings = QGraphicsTextItem("Strings : ")
-    text_strings.setFont(font)
-    text_strings.setDefaultTextColor(QColor(255, 165, 0))
-    text_strings.setPos(pos_strings_label_x, pos_strings_label_y)
-    scene.addItem(text_strings)
-    
     string_combo_box = create_styled_combo_box(font, dark_palette, [(i, i) for i in range(4, 11)], "7")
-    proxy2 = QGraphicsProxyWidget()
-    proxy2.setWidget(string_combo_box)
-    proxy2.setPos(pos_strings_combo_x, pos_strings_combo_y)
-    proxy2.setZValue(100)
-    scene.addItem(proxy2)
-
-    text_columns = QGraphicsTextItem("Columns : ")
-    text_columns.setFont(font)
-    text_columns.setDefaultTextColor(QColor(255, 165, 0))
-    text_columns.setPos(pos_columns_label_x, pos_columns_label_y)
-    scene.addItem(text_columns)
-    
     columns_combo_box = create_styled_combo_box(font, dark_palette, [(i, i) for i in range(2, 7)], "3")
-    proxy3 = QGraphicsProxyWidget()
-    proxy3.setWidget(columns_combo_box)
-    proxy3.setPos(pos_columns_combo_x, pos_columns_combo_y)
-    proxy3.setZValue(100)
-    scene.addItem(proxy3)
-    
-    text_frets = QGraphicsTextItem("Frets : ")
-    text_frets.setFont(font)
-    text_frets.setDefaultTextColor(QColor(255, 165, 0))
-    text_frets.setPos(pos_frets_label_x, pos_frets_label_y)
-    scene.addItem(text_frets)
-    
     frets_combo_box = create_styled_combo_box(font, dark_palette, [(i, i) for i in range(12, 25)], "12")
     frets_combo_box.setMaxVisibleItems(15)
-    proxy4 = QGraphicsProxyWidget()
-    proxy4.setWidget(frets_combo_box)
-    proxy4.setPos(pos_frets_combo_x, pos_frets_combo_y)
-    proxy4.setZValue(100)
-    scene.addItem(proxy4)
-    
-    # Légende des degrés
-    legend_title = QGraphicsTextItem("Degrees Legend:")
-    legend_title.setFont(font)
-    legend_title.setDefaultTextColor(QColor(255, 165, 0))
-    legend_title.setPos(pos_legend_title_x, pos_legend_title_y)
-    scene.addItem(legend_title)
-    
-    degree_names = ["I", "II", "III", "IV", "V", "VI", "VII"]
-    for i in range(7):
-        # Créer un cercle coloré pour chaque degré
-        degree_circle = QGraphicsEllipseItem(0, 0, 20, 20)
-        degree_circle.setBrush(QBrush(QColor(NOTE_COLOR)))
-        degree_pen = QPen()
-        degree_pen.setWidth(3)
-        degree_pen.setColor(QColor(DEGREE_COLORS[i]))
-        degree_circle.setPen(degree_pen)
-        degree_circle.setPos(pos_legend_start_x + (i * pos_legend_spacing), pos_legend_start_y)
-        scene.addItem(degree_circle)
-        
-        # Ajouter le texte du degré
-        degree_text = QGraphicsTextItem(degree_names[i])
-        degree_font = QFont("Courier New")
-        degree_font.setPointSize(NOTE_FONT_SIZE)
-        degree_font.setBold(True)
-        degree_text.setFont(degree_font)
-        degree_text.setDefaultTextColor(QColor(255, 165, 0))
-        degree_text.setPos(pos_legend_start_x + 20 + (i * pos_legend_spacing), pos_legend_start_y + 5)
-        scene.addItem(degree_text)
-    
+
     # Checkbox pour activer/désactiver toutes les couleurs
     color_checkbox = QCheckBox("All Degrees Colors")
     color_checkbox.setChecked(False)
     color_checkbox.setFont(font)
     checkbox_palette = QPalette()
-    checkbox_palette.setColor(QPalette.WindowText, QColor(255, 165, 0))
+    checkbox_palette.setColor(QPalette.WindowText, QColor(TITLE_COLOR))
     color_checkbox.setPalette(checkbox_palette)
-    proxy_checkbox = QGraphicsProxyWidget()
-    proxy_checkbox.setWidget(color_checkbox)
-    proxy_checkbox.setPos(pos_checkbox_x, pos_checkbox_y)
-    proxy_checkbox.setZValue(100)
-    scene.addItem(proxy_checkbox)
-    
-    
+
+    # Barres d'outils fixes : elles ne suivent ni le zoom ni le défilement des manches
+    window = QMainWindow()
+    window.setWindowTitle("Visual Practice")
+    window.setContextMenuPolicy(Qt.NoContextMenu)  # empêche de masquer les barres
+    # Espace extensible qui pousse la version contre le bord droit
+    spacer = QWidget()
+    spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+
+    add_toolbar(window, "Settings", [
+        create_toolbar_label("Visual Practice : ", font), combo_box,
+        create_toolbar_label("Strings : ", font), string_combo_box,
+        create_toolbar_label("Columns : ", font), columns_combo_box,
+        create_toolbar_label("Frets : ", font), frets_combo_box,
+        spacer,
+        create_toolbar_label(f"V{VERSION} ", font),
+    ])
+
+    window.addToolBarBreak()
+    add_toolbar(window, "Colors", [
+        color_checkbox,
+        create_toolbar_label("Degrees Legend:", font),
+        *create_degree_legend(app.devicePixelRatio()),
+    ])
+
     def clear_scene():
         # More efficient: filter and remove in one pass
         for item in [i for i in scene.items() if isinstance(i, (NeckItem, NoteItem, NoteTextItem, FretLabelItem, ChordLabelItem))]:
@@ -737,7 +660,10 @@ def main():
         y_multiplier = 42 * num_strings
         
         clear_scene()
-        selected_pattern_name = combo_box.currentText()
+        # Élargir la scène si les manches dépassent sa largeur par défaut
+        scene.setSceneRect(SCENE_ORIGIN, SCENE_ORIGIN, max(6000, num_columns * x_multiplier + 200), 3000)
+        # Nom de la gamme pour les gammes et modes, texte affiché pour les autres entrées
+        selected_pattern_name = combo_box.currentData() or combo_box.currentText()
     
         # Vérifier si on a sélectionné une gamme diatonique
         if "Chords in Scale" in selected_pattern_name:
@@ -762,22 +688,29 @@ def main():
                 x_offset = (i % num_columns) * x_multiplier
                 y_offset = (i // num_columns) * y_multiplier
                 guitar_neck = GuitarNeck(scene, x_offset, y_offset, num_strings, num_frets, show_all_colors=show_all_colors)
-                guitar_neck.generate_chord_notes(tonality.split()[0], pattern)
+                root = simplest_root(tonality.split()[0], CHORDS_INTERVALS[pattern], CHORD_DEGREES[pattern])
+                guitar_neck.generate_chord_notes(root, pattern)
         #---------------------------------------------------------------------------------------
         else:
-            Scales = generate_scales_in_cycle(selected_pattern_name, is_minor="minor" in selected_pattern_name)
-            for i, (tonality, scale) in enumerate(Scales.items()):
+            scales = generate_scales_in_cycle(selected_pattern_name)
+            degrees = get_scale_degrees(selected_pattern_name)
+            for i, scale in enumerate(scales):
                 x_offset = (i % num_columns) * x_multiplier
                 y_offset = (i // num_columns) * y_multiplier
-                key_info = get_key_signature(tonality)
-                use_sharps = key_info["use_sharps"]
-                guitar_neck = GuitarNeck(scene, x_offset, y_offset, num_strings, num_frets, scale, show_all_colors=show_all_colors)
-                guitar_neck.create_root_label(f"{tonality.split()[0]} {selected_pattern_name}")
-                guitar_neck.create_notes(use_sharps)
-        view.resetTransform()
-        view.scale(1 / 1.4, 1 / 1.4)
-        view.centerOn(0, 0)
+                guitar_neck = GuitarNeck(scene, x_offset, y_offset, num_strings, num_frets, show_all_colors=show_all_colors)
+                guitar_neck.create_root_label(f"{scale[0]} {combo_box.currentText()}")
+                guitar_neck.create_notes(scale, degrees)
         combo_box.setFocus()
+
+    # Reprendre les réglages de la dernière session
+    settings = QSettings("VisualPractice", "VisualPractice")
+    saved_combo_boxes = {
+        "pattern": combo_box,
+        "strings": string_combo_box,
+        "columns": columns_combo_box,
+        "frets": frets_combo_box,
+    }
+    restore_settings(settings, saved_combo_boxes, color_checkbox)
 
     # Connecter le signal currentIndexChanged du QComboBox à la méthode update_scene
     combo_box.currentIndexChanged.connect(update_scene)
@@ -786,11 +719,18 @@ def main():
     frets_combo_box.currentTextChanged.connect(update_scene)
     color_checkbox.stateChanged.connect(update_scene)
     view = ZoomableGraphicsView(scene)
-    view.scale(1 / 1.4, 1 / 1.4)
-    view.centerOn(0, 0)
-    # Initialiser la scène avec le premier pattern
+    window.setCentralWidget(view)
+    view.set_zoom(settings.value("zoom", DEFAULT_ZOOM, type=float))
+    QShortcut(QKeySequence("Ctrl+0"), window, lambda: view.set_zoom(DEFAULT_ZOOM))
+    # Initialiser la scène avec le pattern sélectionné
     update_scene()
-    view.showMaximized()
+    window.showMaximized()
+
+    def on_quit():
+        save_settings(settings, saved_combo_boxes, color_checkbox)
+        settings.setValue("zoom", view.zoom())
+
+    app.aboutToQuit.connect(on_quit)
 
     sys.exit(app.exec())
 
