@@ -216,6 +216,11 @@ def create_styled_combo_box(font, palette, items=None, current_text=None):
 
 class SpaceComboBox(QComboBox):
     """QComboBox qui avance/recul de façon circulaire avec Haut, Bas ou Espace."""
+    def step_selection(self, step):
+        count = self.count()
+        if count:
+            self.setCurrentIndex((self.currentIndex() + step) % count)
+
     def keyPressEvent(self, event):
         count = self.count()
         if not count:
@@ -223,11 +228,11 @@ class SpaceComboBox(QComboBox):
 
         if event.key() == Qt.Key_Up:
             # recule et boucle au dernier si on est au premier
-            self.setCurrentIndex((self.currentIndex() - 1) % count)
+            self.step_selection(-1)
 
         elif event.key() in (Qt.Key_Down, Qt.Key_Space):
             # avance et boucle au premier si on est au dernier
-            self.setCurrentIndex((self.currentIndex() + 1) % count)
+            self.step_selection(1)
 
             # éviter le comportement par défaut sur espace (validation du bouton par ex.)
             if event.key() == Qt.Key_Space:
@@ -235,6 +240,29 @@ class SpaceComboBox(QComboBox):
 
         else:
             super().keyPressEvent(event)
+
+class ChevronButton(QToolButton):
+    def __init__(self, direction):
+        super().__init__()
+        self.direction = direction
+        self.setToolButtonStyle(Qt.ToolButtonTextOnly)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        pen = QPen(QColor("black" if self.isDown() else "white"), 4)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        painter.setPen(pen)
+
+        center = self.rect().center()
+        vertical_direction = 1 if self.direction == Qt.DownArrow else -1
+        left = QPoint(center.x() - 12, center.y() - 7 * vertical_direction)
+        tip = QPoint(center.x(), center.y() + 7 * vertical_direction)
+        right = QPoint(center.x() + 12, center.y() - 7 * vertical_direction)
+        painter.drawLine(left, tip)
+        painter.drawLine(tip, right)
 
 class ZoomableGraphicsView(QGraphicsView):
     def __init__(self, *args, **kwargs):
@@ -590,6 +618,36 @@ def main():
     # Élargir la scrollbar verticale
     scrollbar = list_view.verticalScrollBar()
     scrollbar.setFixedWidth(35)  # largeur en px
+
+    pattern_button_style = """
+        QToolButton {
+            color: white;
+            background-color: #404040;
+            border: 2px solid #FFA500;
+            border-radius: 8px;
+            padding: 0px;
+            text-align: center;
+        }
+        QToolButton:hover {
+            background-color: #555555;
+        }
+        QToolButton:pressed {
+            color: black;
+            background-color: #FFA500;
+        }
+    """
+    next_pattern_button = ChevronButton(Qt.DownArrow)
+    next_pattern_button.setFixedSize(64, 48)
+    next_pattern_button.setStyleSheet(pattern_button_style)
+    next_pattern_button.setToolTip("Gamme suivante")
+    next_pattern_button.setAccessibleName("Gamme suivante")
+    previous_pattern_button = ChevronButton(Qt.UpArrow)
+    previous_pattern_button.setFixedSize(64, 48)
+    previous_pattern_button.setStyleSheet(pattern_button_style)
+    previous_pattern_button.setToolTip("Gamme précédente")
+    previous_pattern_button.setAccessibleName("Gamme précédente")
+    next_pattern_button.clicked.connect(lambda: combo_box.step_selection(1))
+    previous_pattern_button.clicked.connect(lambda: combo_box.step_selection(-1))
     
     # Élargir la liste déroulante
     list_view.setMinimumWidth(450)  # largeur de la fenêtre déroulante en px
@@ -630,6 +688,7 @@ def main():
 
     add_toolbar(window, "Settings", [
         create_toolbar_label("Visual Practice : ", font), combo_box,
+        next_pattern_button, previous_pattern_button,
         create_toolbar_label("Strings : ", font), string_combo_box,
         create_toolbar_label("Columns : ", font), columns_combo_box,
         create_toolbar_label("Frets : ", font), frets_combo_box,
